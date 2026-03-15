@@ -1,0 +1,891 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>保单信息智能提取</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <style>
+    :root {
+      --primary: #1a6fd4;
+      --primary-light: #e8f0fd;
+      --primary-dark: #1258b0;
+      --accent: #f59e0b;
+      --success: #10b981;
+      --danger: #ef4444;
+      --bg: #f0f4f8;
+      --card: #ffffff;
+      --text: #1e293b;
+      --text-muted: #64748b;
+      --border: #e2e8f0;
+      --shadow: 0 4px 24px rgba(0,0,0,0.08);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+    }
+
+    /* ─── Header ─── */
+    .header {
+      background: linear-gradient(135deg, #1a6fd4 0%, #0e4fa3 100%);
+      color: #fff;
+      padding: 20px 40px;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      box-shadow: 0 2px 12px rgba(0,0,0,0.15);
+    }
+    .header-icon {
+      width: 44px; height: 44px;
+      background: rgba(255,255,255,0.2);
+      border-radius: 10px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 22px;
+    }
+    .header h1 { font-size: 22px; font-weight: 700; }
+    .header p { font-size: 13px; opacity: 0.8; margin-top: 2px; }
+
+    /* ─── Main Layout ─── */
+    .main {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 32px 24px;
+    }
+
+    /* ─── API Config Card ─── */
+    .config-card {
+      background: var(--card);
+      border-radius: 16px;
+      box-shadow: var(--shadow);
+      padding: 24px 28px;
+      margin-bottom: 24px;
+      border: 1px solid var(--border);
+    }
+    .config-card h2 {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--text);
+      margin-bottom: 16px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .config-row {
+      display: flex;
+      gap: 12px;
+      align-items: flex-end;
+      flex-wrap: wrap;
+    }
+    .config-field {
+      flex: 1;
+      min-width: 200px;
+    }
+    .config-field label {
+      display: block;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    .config-field input, .config-field select {
+      width: 100%;
+      padding: 10px 14px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 14px;
+      color: var(--text);
+      background: #f8fafc;
+      outline: none;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+    .config-field input:focus, .config-field select:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(26,111,212,0.1);
+      background: #fff;
+    }
+    .btn-save-config {
+      padding: 10px 20px;
+      background: var(--primary);
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.2s;
+    }
+    .btn-save-config:hover { background: var(--primary-dark); }
+    .config-status {
+      font-size: 12px;
+      margin-top: 8px;
+      padding: 6px 10px;
+      border-radius: 6px;
+      display: none;
+    }
+    .config-status.ok { background: #d1fae5; color: #065f46; display: block; }
+    .config-status.err { background: #fee2e2; color: #991b1b; display: block; }
+
+    /* ─── Upload Card ─── */
+    .upload-card {
+      background: var(--card);
+      border-radius: 16px;
+      box-shadow: var(--shadow);
+      padding: 28px;
+      margin-bottom: 24px;
+      border: 1px solid var(--border);
+    }
+    .upload-card h2 {
+      font-size: 16px;
+      font-weight: 600;
+      margin-bottom: 16px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .drop-zone {
+      border: 2px dashed #c0d4f0;
+      border-radius: 12px;
+      padding: 40px 20px;
+      text-align: center;
+      background: var(--primary-light);
+      cursor: pointer;
+      transition: all 0.25s;
+    }
+    .drop-zone:hover, .drop-zone.dragover {
+      border-color: var(--primary);
+      background: #daeafd;
+    }
+    .drop-zone .icon { font-size: 40px; margin-bottom: 10px; }
+    .drop-zone p { color: var(--text-muted); font-size: 14px; }
+    .drop-zone strong { color: var(--primary); }
+    #file-input { display: none; }
+
+    .file-list { margin-top: 16px; }
+    .file-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 14px;
+      background: #f8fafc;
+      border-radius: 8px;
+      margin-bottom: 8px;
+      border: 1px solid var(--border);
+      font-size: 14px;
+    }
+    .file-item .file-icon { font-size: 20px; }
+    .file-item .file-name { flex: 1; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .file-item .file-size { color: var(--text-muted); font-size: 12px; }
+    .file-item .btn-remove {
+      background: none; border: none; cursor: pointer;
+      color: var(--danger); font-size: 18px; padding: 2px 4px;
+    }
+
+    .btn-extract {
+      width: 100%;
+      margin-top: 16px;
+      padding: 14px;
+      background: linear-gradient(135deg, #1a6fd4, #0e4fa3);
+      color: #fff;
+      border: none;
+      border-radius: 10px;
+      font-size: 16px;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition: opacity 0.2s, transform 0.1s;
+      box-shadow: 0 4px 12px rgba(26,111,212,0.3);
+    }
+    .btn-extract:hover { opacity: 0.92; transform: translateY(-1px); }
+    .btn-extract:active { transform: translateY(0); }
+    .btn-extract:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+
+    /* ─── Progress ─── */
+    .progress-area {
+      display: none;
+      background: var(--card);
+      border-radius: 16px;
+      box-shadow: var(--shadow);
+      padding: 24px 28px;
+      margin-bottom: 24px;
+      border: 1px solid var(--border);
+    }
+    .progress-area.show { display: block; }
+    .progress-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+    .progress-title { font-weight: 600; font-size: 15px; }
+    .progress-pct { font-size: 13px; color: var(--primary); font-weight: 600; }
+    .progress-bar-wrap { background: #e2e8f0; border-radius: 99px; height: 8px; overflow: hidden; }
+    .progress-bar { height: 100%; background: linear-gradient(90deg, #1a6fd4, #38bdf8); border-radius: 99px; transition: width 0.4s ease; }
+    .progress-log {
+      margin-top: 12px;
+      font-size: 13px;
+      color: var(--text-muted);
+      max-height: 120px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .log-item { display: flex; gap: 8px; }
+    .log-dot { color: var(--primary); }
+
+    /* ─── Results ─── */
+    .result-area {
+      display: none;
+      background: var(--card);
+      border-radius: 16px;
+      box-shadow: var(--shadow);
+      padding: 28px;
+      margin-bottom: 24px;
+      border: 1px solid var(--border);
+    }
+    .result-area.show { display: block; }
+    .result-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 20px;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .result-header h2 {
+      font-size: 18px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .result-actions { display: flex; gap: 8px; }
+    .btn-action {
+      padding: 8px 16px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: #f8fafc;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.2s;
+    }
+    .btn-action:hover { background: var(--primary-light); border-color: var(--primary); color: var(--primary); }
+    .btn-action.primary { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .btn-action.primary:hover { background: var(--primary-dark); }
+
+    /* ─── Table ─── */
+    .table-wrap { overflow-x: auto; border-radius: 10px; border: 1px solid var(--border); }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+      min-width: 900px;
+    }
+    thead tr { background: linear-gradient(135deg, #1a6fd4, #0e4fa3); color: #fff; }
+    thead th {
+      padding: 12px 14px;
+      text-align: left;
+      font-weight: 600;
+      white-space: nowrap;
+      font-size: 13px;
+    }
+    tbody tr:nth-child(even) { background: #f8fafc; }
+    tbody tr:hover { background: var(--primary-light); }
+    tbody td {
+      padding: 11px 14px;
+      border-bottom: 1px solid var(--border);
+      color: var(--text);
+      vertical-align: top;
+    }
+    tbody td.highlight {
+      color: var(--primary);
+      font-weight: 600;
+    }
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 99px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .badge-male { background: #dbeafe; color: #1e40af; }
+    .badge-female { background: #fce7f3; color: #9d174d; }
+
+    /* ─── Error ─── */
+    .error-box {
+      display: none;
+      background: #fef2f2;
+      border: 1px solid #fecaca;
+      border-radius: 10px;
+      padding: 16px 20px;
+      margin-top: 16px;
+      color: #b91c1c;
+      font-size: 14px;
+    }
+    .error-box.show { display: block; }
+
+    /* ─── Spinner ─── */
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .spinner {
+      width: 18px; height: 18px;
+      border: 3px solid rgba(255,255,255,0.4);
+      border-top-color: #fff;
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+      display: inline-block;
+    }
+
+    /* ─── Tip ─── */
+    .tip {
+      background: linear-gradient(135deg, #fffbeb, #fef3c7);
+      border: 1px solid #fde68a;
+      border-radius: 10px;
+      padding: 12px 16px;
+      font-size: 13px;
+      color: #92400e;
+      margin-top: 12px;
+      display: flex;
+      gap: 8px;
+      align-items: flex-start;
+    }
+
+    @media (max-width: 640px) {
+      .header { padding: 16px 20px; }
+      .main { padding: 20px 12px; }
+      .config-row { flex-direction: column; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- Header -->
+<div class="header">
+  <div class="header-icon">📋</div>
+  <div>
+    <h1>保单信息智能提取</h1>
+    <p>上传保单 PDF，自动解析关键信息并生成结构化表格</p>
+  </div>
+</div>
+
+<div class="main">
+
+  <!-- API Config -->
+  <div class="config-card">
+    <h2>⚙️ AI 接口配置</h2>
+    <div class="config-row">
+      <div class="config-field" style="flex:2;min-width:280px;">
+        <label>API Key</label>
+        <input type="password" id="api-key" placeholder="请输入您的 API Key（如 sk-...）" />
+      </div>
+      <div class="config-field" style="flex:2;min-width:260px;">
+        <label>API 地址（Base URL）</label>
+        <input type="text" id="api-base" placeholder="https://api.openai.com/v1" value="https://api.openai.com/v1" />
+      </div>
+      <div class="config-field" style="min-width:160px;">
+        <label>模型</label>
+        <select id="api-model">
+          <option value="gpt-4o">GPT-4o</option>
+          <option value="gpt-4o-mini">GPT-4o-mini</option>
+          <option value="gpt-4-turbo">GPT-4-turbo</option>
+          <option value="gpt-4-vision-preview">GPT-4-vision</option>
+          <option value="custom">自定义...</option>
+        </select>
+      </div>
+      <div id="custom-model-wrap" class="config-field" style="min-width:160px;display:none;">
+        <label>自定义模型名</label>
+        <input type="text" id="custom-model" placeholder="model-name" />
+      </div>
+      <button class="btn-save-config" onclick="saveConfig()">✓ 保存配置</button>
+    </div>
+    <div class="config-status" id="config-status"></div>
+    <div class="tip">
+      💡 本工具在浏览器本地运行，API Key 仅保存在本地 sessionStorage 中，不会上传至任何服务器。
+    </div>
+  </div>
+
+  <!-- Upload -->
+  <div class="upload-card">
+    <h2>📤 上传保单文件</h2>
+    <div class="drop-zone" id="drop-zone" onclick="document.getElementById('file-input').click()">
+      <div class="icon">📄</div>
+      <p><strong>点击选择文件</strong>或将文件拖放到此处</p>
+      <p style="margin-top:6px; font-size:12px;">支持 PDF 格式 · 可多份同时上传</p>
+    </div>
+    <input type="file" id="file-input" accept=".pdf" multiple />
+    <div class="file-list" id="file-list"></div>
+    <div class="error-box" id="upload-error"></div>
+    <button class="btn-extract" id="btn-extract" onclick="startExtract()" disabled>
+      <span>🔍 开始提取保单信息</span>
+    </button>
+  </div>
+
+  <!-- Progress -->
+  <div class="progress-area" id="progress-area">
+    <div class="progress-header">
+      <span class="progress-title" id="progress-title">正在解析保单...</span>
+      <span class="progress-pct" id="progress-pct">0%</span>
+    </div>
+    <div class="progress-bar-wrap">
+      <div class="progress-bar" id="progress-bar" style="width:0%"></div>
+    </div>
+    <div class="progress-log" id="progress-log"></div>
+  </div>
+
+  <!-- Result -->
+  <div class="result-area" id="result-area">
+    <div class="result-header">
+      <h2>✅ 提取结果</h2>
+      <div class="result-actions">
+        <button class="btn-action" onclick="copyTable()">📋 复制表格</button>
+        <button class="btn-action primary" onclick="exportCSV()">📥 导出 CSV</button>
+      </div>
+    </div>
+    <div class="table-wrap" id="table-wrap"></div>
+  </div>
+
+</div>
+
+<script>
+// ──────────────────────────────────────────────
+// PDF.js worker
+// ──────────────────────────────────────────────
+pdfjsLib.GlobalWorkerOptions.workerSrc =
+  'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+// ──────────────────────────────────────────────
+// State
+// ──────────────────────────────────────────────
+let uploadedFiles = [];
+
+// ──────────────────────────────────────────────
+// Config
+// ──────────────────────────────────────────────
+document.getElementById('api-model').addEventListener('change', function () {
+  document.getElementById('custom-model-wrap').style.display =
+    this.value === 'custom' ? 'block' : 'none';
+});
+
+function saveConfig() {
+  const key = document.getElementById('api-key').value.trim();
+  const base = document.getElementById('api-base').value.trim();
+  const modelSel = document.getElementById('api-model').value;
+  const model = modelSel === 'custom'
+    ? document.getElementById('custom-model').value.trim()
+    : modelSel;
+
+  if (!key) { showConfigStatus('请填写 API Key', false); return; }
+  if (!base) { showConfigStatus('请填写 API 地址', false); return; }
+  if (!model) { showConfigStatus('请填写模型名称', false); return; }
+
+  sessionStorage.setItem('ai_key', key);
+  sessionStorage.setItem('ai_base', base);
+  sessionStorage.setItem('ai_model', model);
+  showConfigStatus(`✓ 已保存（模型：${model}）`, true);
+}
+
+function showConfigStatus(msg, ok) {
+  const el = document.getElementById('config-status');
+  el.textContent = msg;
+  el.className = 'config-status ' + (ok ? 'ok' : 'err');
+}
+
+function getConfig() {
+  return {
+    key: sessionStorage.getItem('ai_key') || '',
+    base: sessionStorage.getItem('ai_base') || 'https://api.openai.com/v1',
+    model: sessionStorage.getItem('ai_model') || 'gpt-4o',
+  };
+}
+
+// ──────────────────────────────────────────────
+// Upload / Drag-drop
+// ──────────────────────────────────────────────
+const dropZone = document.getElementById('drop-zone');
+const fileInput = document.getElementById('file-input');
+
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('dragover'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+dropZone.addEventListener('drop', e => {
+  e.preventDefault();
+  dropZone.classList.remove('dragover');
+  handleFiles(Array.from(e.dataTransfer.files));
+});
+fileInput.addEventListener('change', () => {
+  handleFiles(Array.from(fileInput.files));
+  fileInput.value = '';
+});
+
+function handleFiles(files) {
+  const pdfs = files.filter(f => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf'));
+  if (pdfs.length !== files.length) {
+    showUploadError('仅支持 PDF 格式文件，其他文件已忽略。');
+  } else {
+    hideUploadError();
+  }
+  pdfs.forEach(f => {
+    if (!uploadedFiles.find(x => x.name === f.name && x.size === f.size)) {
+      uploadedFiles.push(f);
+    }
+  });
+  renderFileList();
+}
+
+function renderFileList() {
+  const el = document.getElementById('file-list');
+  el.innerHTML = '';
+  uploadedFiles.forEach((f, i) => {
+    el.innerHTML += `
+      <div class="file-item">
+        <span class="file-icon">📄</span>
+        <span class="file-name">${f.name}</span>
+        <span class="file-size">${(f.size / 1024).toFixed(1)} KB</span>
+        <button class="btn-remove" onclick="removeFile(${i})" title="移除">✕</button>
+      </div>`;
+  });
+  document.getElementById('btn-extract').disabled = uploadedFiles.length === 0;
+}
+
+function removeFile(i) {
+  uploadedFiles.splice(i, 1);
+  renderFileList();
+}
+
+function showUploadError(msg) {
+  const el = document.getElementById('upload-error');
+  el.textContent = msg;
+  el.classList.add('show');
+}
+function hideUploadError() {
+  document.getElementById('upload-error').classList.remove('show');
+}
+
+// ──────────────────────────────────────────────
+// Progress helpers
+// ──────────────────────────────────────────────
+function setProgress(pct, title) {
+  document.getElementById('progress-bar').style.width = pct + '%';
+  document.getElementById('progress-pct').textContent = pct + '%';
+  if (title) document.getElementById('progress-title').textContent = title;
+}
+function addLog(msg) {
+  const log = document.getElementById('progress-log');
+  const item = document.createElement('div');
+  item.className = 'log-item';
+  item.innerHTML = `<span class="log-dot">›</span><span>${msg}</span>`;
+  log.appendChild(item);
+  log.scrollTop = log.scrollHeight;
+}
+
+// ──────────────────────────────────────────────
+// Extract PDF text
+// ──────────────────────────────────────────────
+async function extractPdfText(file) {
+  const arrayBuffer = await file.arrayBuffer();
+  const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+  let fullText = '';
+  for (let p = 1; p <= pdf.numPages; p++) {
+    const page = await pdf.getPage(p);
+    const content = await page.getTextContent();
+    const pageText = content.items.map(i => i.str).join(' ');
+    fullText += `\n--- 第${p}页 ---\n` + pageText;
+  }
+  return fullText;
+}
+
+// ──────────────────────────────────────────────
+// Call AI
+// ──────────────────────────────────────────────
+async function callAI(text, fileName) {
+  const cfg = getConfig();
+  if (!cfg.key) throw new Error('请先配置并保存 API Key');
+
+  const systemPrompt = `你是一位专业的保险合同分析专家。用户会提供保单PDF的原始文字内容，请按照要求精确提取并计算信息，以JSON格式返回。
+
+请严格按以下JSON格式返回（不要有其他文字，只返回JSON）：
+{
+  "policy_number": "保单号",
+  "insured_name": "被保险人姓名",
+  "insured_gender": "男 或 女",
+  "insured_birth_date": "出生日期（格式：YYYY-MM-DD 或 YYYY年MM月DD日）",
+  "policy_holder": "投保人姓名",
+  "basic_sum_insured": "基本保额（数字，不含单位）",
+  "payment_method": "交费方式（趸交 或 期缴，如10年期缴、20年期缴等）",
+  "payment_period": "交费期间（如10年、20年、趸交等）",
+  "insurance_period": "保险期间（如终身、20年、至XX岁等）",
+  "premium_per_period": "每期保费金额（数字，不含单位）",
+  "payment_times": "交费期数/年数（数字，趸交为1）",
+  "total_premium": "累计总保费（已计算完毕的纯数字，计算逻辑：每期保费×交费年数；趸交等于单次保费；不要带单位）",
+  "coverage_names": "保险责任名称（多个用逗号分隔）",
+  "cash_value_table": [
+    {"policy_year": 保单年度(数字), "end_of_year_cash_value": 现金价值(数字)}
+  ],
+  "target_age": 0,
+  "target_cash_value": "目标年龄对应保单年度末现金价值（提取完现金价值表后再填写）",
+  "notes": "其他说明（如信息缺失原因）"
+}
+
+重要规则：
+1. total_premium = premium_per_period × payment_times，趸交则 total_premium = premium_per_period
+2. 所有金额字段只填纯数字，不带元、万等单位
+3. cash_value_table 尽量完整列出所有年度的现金价值
+4. target_age 由性别决定：男性填80，女性填85
+5. target_cash_value：从 cash_value_table 中，找到被保险人在 target_age 周岁时所处的保单年度（= target_age - 投保时年龄），取该年度末的现金价值；如找不到则填"未找到对应数据"
+6. 如果保单某字段确实不存在，填写"未找到"`;
+
+  const userContent = `以下是保单文件【${fileName}】的提取文字内容，请分析并提取所有要求的信息：\n\n${text.substring(0, 28000)}`;
+
+  const response = await fetch(`${cfg.base}/chat/completions`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${cfg.key}`,
+    },
+    body: JSON.stringify({
+      model: cfg.model,
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userContent }
+      ],
+      temperature: 0.1,
+      max_tokens: 4000,
+    }),
+  });
+
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error(`API 错误 ${response.status}: ${err?.error?.message || response.statusText}`);
+  }
+
+  const data = await response.json();
+  const raw = data.choices?.[0]?.message?.content || '';
+
+  // 尝试解析 JSON（兼容 markdown code block）
+  const jsonMatch = raw.match(/```(?:json)?\s*([\s\S]*?)```/) || raw.match(/(\{[\s\S]*\})/);
+  const jsonStr = jsonMatch ? jsonMatch[1] : raw;
+  try {
+    return JSON.parse(jsonStr.trim());
+  } catch {
+    throw new Error('AI 返回格式解析失败：' + raw.substring(0, 200));
+  }
+}
+
+// ──────────────────────────────────────────────
+// Main: Start Extraction
+// ──────────────────────────────────────────────
+let extractedResults = [];
+
+async function startExtract() {
+  const cfg = getConfig();
+  if (!cfg.key) {
+    showUploadError('请先在上方配置并保存 API Key，再开始提取。');
+    return;
+  }
+  hideUploadError();
+
+  extractedResults = [];
+  document.getElementById('progress-area').classList.add('show');
+  document.getElementById('result-area').classList.remove('show');
+  document.getElementById('progress-log').innerHTML = '';
+  document.getElementById('btn-extract').disabled = true;
+
+  const total = uploadedFiles.length;
+
+  for (let i = 0; i < total; i++) {
+    const file = uploadedFiles[i];
+    const basePct = Math.round((i / total) * 100);
+    const stepPct = Math.round(1 / total * 100);
+
+    setProgress(basePct, `正在处理：${file.name}`);
+    addLog(`📄 读取文件：${file.name}`);
+
+    try {
+      // Step 1: Extract PDF text
+      setProgress(basePct + Math.round(stepPct * 0.3), `解析 PDF 文本...`);
+      addLog(`🔍 解析 PDF 页面文字...`);
+      const text = await extractPdfText(file);
+      addLog(`✓ 提取文字完成（${text.length} 字符）`);
+
+      // Step 2: AI Analysis
+      setProgress(basePct + Math.round(stepPct * 0.6), `AI 分析中...`);
+      addLog(`🤖 发送 AI 分析请求...`);
+      const result = await callAI(text, file.name);
+      addLog(`✓ AI 分析完成`);
+
+      result._fileName = file.name;
+      extractedResults.push({ file: file.name, data: result, error: null });
+
+    } catch (err) {
+      addLog(`❌ 错误：${err.message}`);
+      extractedResults.push({ file: file.name, data: null, error: err.message });
+    }
+  }
+
+  setProgress(100, '提取完成！');
+  addLog(`🎉 全部处理完成，共 ${total} 份保单`);
+
+  setTimeout(() => {
+    renderResults();
+    document.getElementById('btn-extract').disabled = false;
+  }, 600);
+}
+
+// ──────────────────────────────────────────────
+// Render Results Table
+// ──────────────────────────────────────────────
+function renderResults() {
+  const area = document.getElementById('result-area');
+  const wrap = document.getElementById('table-wrap');
+  area.classList.add('show');
+
+  const cols = [
+    { key: 'policy_number', label: '保单号' },
+    { key: 'policy_holder', label: '投保人' },
+    { key: 'insured_name', label: '被保险人' },
+    { key: 'insured_gender_display', label: '性别' },
+    { key: 'insured_birth_date', label: '出生日期' },
+    { key: 'coverage_names', label: '保险责任名称' },
+    { key: 'basic_sum_insured', label: '基本保额' },
+    { key: 'payment_method', label: '交费方式' },
+    { key: 'payment_period', label: '交费期间' },
+    { key: 'insurance_period', label: '保险期间' },
+    { key: 'total_premium', label: '总保费' },
+    { key: 'target_cash_value_display', label: '目标年龄现金价值' },
+    { key: '_fileName', label: '来源文件' },
+  ];
+
+  let html = '<table><thead><tr>';
+  cols.forEach(c => { html += `<th>${c.label}</th>`; });
+  html += '</tr></thead><tbody>';
+
+  extractedResults.forEach(r => {
+    if (r.error) {
+      html += `<tr><td colspan="${cols.length}" style="color:var(--danger);padding:14px;">
+        ❌ ${r.file}：${r.error}</td></tr>`;
+      return;
+    }
+    const d = r.data;
+    const isMale = (d.insured_gender || '').includes('男');
+    const targetAge = isMale ? 80 : 85;
+    const genderBadge = isMale
+      ? `<span class="badge badge-male">♂ 男</span>`
+      : `<span class="badge badge-female">♀ 女</span>`;
+
+    // 构建每行数据
+    const rowData = {
+      ...d,
+      insured_gender_display: genderBadge,
+      target_cash_value_display: formatTargetCashValue(d, targetAge),
+      _fileName: r.file,
+    };
+
+    html += '<tr>';
+    cols.forEach(c => {
+      const val = rowData[c.key];
+      const isHighlight = ['total_premium', 'target_cash_value_display', 'basic_sum_insured'].includes(c.key);
+      html += `<td class="${isHighlight ? 'highlight' : ''}">${val ?? '—'}</td>`;
+    });
+    html += '</tr>';
+  });
+
+  html += '</tbody></table>';
+  wrap.innerHTML = html;
+
+  // 滚动到结果区
+  document.getElementById('result-area').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function formatTargetCashValue(d, targetAge) {
+  const cv = d.target_cash_value;
+  if (!cv || cv === '未找到对应数据' || cv === '未找到') {
+    return `<span style="color:var(--text-muted)">（${targetAge}岁对应数据未找到）</span>`;
+  }
+  const num = parseFloat(String(cv).replace(/[^\d.]/g, ''));
+  if (isNaN(num)) return cv;
+  return `<span title="${targetAge}周岁保单年度末">${num.toLocaleString('zh-CN')}</span>
+    <span style="font-size:11px;color:var(--text-muted);display:block">${targetAge}周岁年度末</span>`;
+}
+
+// ──────────────────────────────────────────────
+// Export / Copy
+// ──────────────────────────────────────────────
+function copyTable() {
+  const table = document.querySelector('#table-wrap table');
+  if (!table) return;
+
+  const rows = Array.from(table.querySelectorAll('tr'));
+  const text = rows.map(r =>
+    Array.from(r.querySelectorAll('th,td'))
+      .map(c => c.innerText.replace(/\n/g, ' ').trim())
+      .join('\t')
+  ).join('\n');
+
+  navigator.clipboard.writeText(text).then(() => {
+    alert('✓ 表格已复制到剪贴板（可粘贴至 Excel）');
+  }).catch(() => {
+    // fallback
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    document.body.removeChild(ta);
+    alert('✓ 表格已复制');
+  });
+}
+
+function exportCSV() {
+  const table = document.querySelector('#table-wrap table');
+  if (!table) return;
+
+  const rows = Array.from(table.querySelectorAll('tr'));
+  const csv = rows.map(r =>
+    Array.from(r.querySelectorAll('th,td'))
+      .map(c => `"${c.innerText.replace(/\n/g, ' ').trim().replace(/"/g, '""')}"`)
+      .join(',')
+  ).join('\n');
+
+  const bom = '\uFEFF'; // UTF-8 BOM for Excel
+  const blob = new Blob([bom + csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `保单信息_${new Date().toLocaleDateString('zh-CN').replace(/\//g, '')}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+// ──────────────────────────────────────────────
+// Init: restore config
+// ──────────────────────────────────────────────
+(function init() {
+  const key = sessionStorage.getItem('ai_key');
+  const base = sessionStorage.getItem('ai_base');
+  const model = sessionStorage.getItem('ai_model');
+  if (key) document.getElementById('api-key').value = key;
+  if (base) document.getElementById('api-base').value = base;
+  if (model) {
+    const sel = document.getElementById('api-model');
+    const opt = Array.from(sel.options).find(o => o.value === model);
+    if (opt) {
+      sel.value = model;
+    } else {
+      sel.value = 'custom';
+      document.getElementById('custom-model-wrap').style.display = 'block';
+      document.getElementById('custom-model').value = model;
+    }
+  }
+})();
+</script>
+</body>
+</html>
